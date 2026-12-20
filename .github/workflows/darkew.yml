@@ -1,0 +1,35 @@
+name: DARKEW Runtime APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: tiann/iDroid
+          ref: 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          path: upstream
+          persist-credentials: false
+      - name: Install Android toolchains
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          if [ ! -d "$NDK" ]; then (yes || true) | "$SDKMANAGER" "ndk;29.0.14206865"; fi
+          if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then (yes || true) | "$SDKMANAGER" "platforms;android-37.0"; fi
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          command -v ninja || { sudo apt-get update -q && sudo apt-get install -y ninja-build; }
+      - name: Build signed development APK
+        run: bash darkew/build.sh upstream out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DARKEW-Runtime-Android-arm64
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
