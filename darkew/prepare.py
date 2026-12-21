@@ -459,3 +459,41 @@ svg2='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><rect width=
 for folder in ("assets","site"):
     for p in (ROOT/folder).glob("idroid-*.svg"):
         p.write_text(svg2)
+
+# V3: native DARKEW Shell; keep iOS compatibility engine and setup intact.
+from shutil import copyfile
+manifest = "app/AndroidManifest.xml"
+edit(manifest, "    <queries>\n", """    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+""")
+launcher = """            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A long press on the app's icon: the settings. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />"""
+edit(manifest, launcher, "            <!-- V3 launches MainActivity explicitly from DARKEW Shell. -->")
+edit(manifest, "        <!-- The settings, in a task of their own:", """        <activity
+            android:name=".DarkewHomeActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:enableOnBackInvokedCallback="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+        <!-- The settings, in a task of their own:""")
+copyfile(Path(__file__).with_name("DarkewHomeActivity.java"), ROOT/(prefix+"DarkewHomeActivity.java"))
+edit(ss, "        // HyperOS-style category rows:", """        ui.button(body, "DARKEW Shell / Android", v -> {
+            startActivity(new Intent(this, DarkewHomeActivity.class));
+        });
+        // HyperOS-style category rows:""")
+print("DARKEW v3 native in-APK shell integrated; upstream iOS engine untouched")
