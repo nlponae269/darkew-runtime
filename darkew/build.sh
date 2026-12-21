@@ -4,9 +4,10 @@ set -euo pipefail
 ROOT="$(realpath "${1:?upstream source checkout}")"
 OUT="$(realpath -m "${2:?output directory}")"
 KIT="$(cd "$(dirname "$0")" && pwd)"
-export VERSION_NAME=0.11.0-darkew.3 VERSION_CODE=11003
+export VERSION_NAME=0.11.0-darkew.4 VERSION_CODE=11004
 cd "$ROOT"
 python3 "$KIT/prepare.py" "$ROOT"
+python3 "$KIT/v4.py" prepare "$ROOT"
 # Recompile ikernel and the Android JNI libraries with the new identity.
 scripts/build.sh
 REL="$(mktemp --suffix=.apk)"
@@ -44,12 +45,13 @@ with zipfile.ZipFile(original) as src, zipfile.ZipFile(target, "a") as out:
     if missing: raise SystemExit(f"Missing components: {missing}")
     out.writestr("assets/DARKEW-SOURCE.txt", "DARKEW Runtime\nGPL-3.0-or-later, based on iDroid v0.11.0, commit 4dd8a9ade0fcb81839612122e55c1730877cf5cc\nSource: https://github.com/nlponae269/darkew-runtime\nUnchanged guest and graphics release binaries: https://github.com/tiann/iDroid/releases/tag/v0.11.0\nNo Apple firmware is included.\n")
 PACK
+bash "$KIT/v4_pack.sh" build/apk/base.apk "$OUT"
 mkdir -p "$OUT"
 "$BT/zipalign" -P 16 -f 4 build/apk/base.apk build/apk/darkew-aligned.apk
 keytool -genkeypair -keystore build/darkew-debug.keystore -storepass android -keypass android -alias darkew -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DARKEW Runtime Development"
-"$BT/apksigner" sign --ks build/darkew-debug.keystore --ks-pass pass:android --key-pass pass:android --out "$OUT/DARKEW-Runtime-0.11.0-v3-Shell.apk" build/apk/darkew-aligned.apk
-"$BT/apksigner" verify --verbose "$OUT/DARKEW-Runtime-0.11.0-v3-Shell.apk"
-"$BT/aapt2" dump badging "$OUT/DARKEW-Runtime-0.11.0-v3-Shell.apk" > "$OUT/APK-info.txt"
+"$BT/apksigner" sign --ks build/darkew-debug.keystore --ks-pass pass:android --key-pass pass:android --out "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk" build/apk/darkew-aligned.apk
+"$BT/apksigner" verify --verbose "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk"
+"$BT/aapt2" dump badging "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk" > "$OUT/APK-info.txt"
 head -n 8 "$OUT/APK-info.txt"
 grep -q "package: name='dev.darkew.iosruntime'" "$OUT/APK-info.txt"
-(cd "$OUT" && sha256sum DARKEW-Runtime-0.11.0-v3-Shell.apk > SHA256SUMS)
+(cd "$OUT" && sha256sum DARKEW-Runtime-0.11.0-v4-AndroidVM.apk > SHA256SUMS)
