@@ -1,0 +1,46 @@
+name: Publish DARKEW V4 release
+on:
+  push:
+    branches: [darkew-v4-androidvm]
+    paths: [.github/workflows/publish-v4.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-darkew-v4
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Publish verified existing APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG=v0.11.0-darkew.4
+          COMMIT=1bf2f99676c19c2ef6d917e49b908c351a7097c0
+          gh api repos/"$GH_REPO"/actions/artifacts/17430624914/zip > artifact.zip
+          echo 'd1b3ccee51e143ceb761630c9bca19c5560d4e9c720ba5fc27d9f9334479853e  artifact.zip' | sha256sum -c -
+          unzip -q artifact.zip -d out
+          (cd out && sha256sum -c SHA256SUMS)
+          cat > notes.md <<'EOF'
+          ## DARKEW Runtime V4 — Android VM
+          Экспериментальная версия для ARM64 Android. Включает QEMU 7.2.22, установку Android-x86 9.0-r2 на виртуальный диск, проверенную загрузку оригинального ISO и отдельную тему DARKEW. Не требует root или разблокировки загрузчика. Образ скачивается отдельно; iOS Runtime сохранён.
+          
+          **Важно:** APK собран и подписан, но загрузка гостевой системы на Xiaomi 15T не протестирована; 120 FPS не гарантируются. ISO не модифицирован. Гостевая система по умолчанию без сети. Подпись разработки отличается от предыдущих сборок, поэтому обновление поверх V3 может не установиться. Не удаляйте старую версию, пока не сохраните данные.
+          
+          Основной файл: DARKEW-Runtime-0.11.0-v4-AndroidVM.apk. Дополнительный DARKEW-Guest-Theme.apk предназначен для установки внутри Android VM, не в HyperOS.
+          
+          Source: iDroid and QubeVM/QEMU; original license notices included in APK.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$TAG" --target "$COMMIT" --title "DARKEW Runtime V4 — Android VM (beta)" --prerelease --notes-file notes.md out/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk out/DARKEW-Guest-Theme.apk out/SHA256SUMS
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
