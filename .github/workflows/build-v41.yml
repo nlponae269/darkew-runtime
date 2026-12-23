@@ -1,0 +1,59 @@
+name: Build and publish DARKEW V4.1
+on:
+  push:
+    branches: [darkew-v4-androidvm]
+    paths: [.github/workflows/build-v41.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: tiann/iDroid
+          ref: 4dd8a9ade0fcb81839612122e55c1730877cf5cc
+          path: upstream
+          persist-credentials: false
+      - name: Install Android toolchains
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          if [ ! -d "$NDK" ]; then (yes || true) | "$SDKMANAGER" "ndk;29.0.14206865"; fi
+          if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ] && [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then (yes || true) | "$SDKMANAGER" "platforms;android-37.0"; fi
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          command -v ninja || { sudo apt-get update -q && sudo apt-get install -y ninja-build; }
+      - name: Build signed development APK
+        run: bash darkew/build.sh upstream out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DARKEW-Runtime-V4.1-Android-arm64
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish V4.1 prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd out && sha256sum -c SHA256SUMS)
+          cat > notes.md <<'NOTES'
+          ## DARKEW Runtime V4.1 — ISO download hotfix
+          Исправлена обработка загрузки Android-x86 9.0-r2:
+          - Резервные HTTPS-зеркала и проверка перенаправлений.
+          - HTML-страницы и неправильные файлы отклоняются до скачивания больших объёмов.
+          - Проверяются точный размер образа (761266176 байт) и SHA-256.
+          - Добавлена кнопка загрузки через браузер и ручного импорта.
+          Полная загрузка оригинального ISO и контрольная сумма проверены на GitHub Actions. Запуск гостевой системы на Xiaomi 15T ещё не проверен.
+          
+          Подпись разработки отличается от V4, поэтому Android может запретить обновление поверх старого APK. Сначала сохраните данные. ISO скачивается отдельно, без перепрошивки и root. Guest Theme предназначен только для гостевой ОС.
+          NOTES
+          gh release create v0.11.0-darkew.4.1 --target "$GITHUB_SHA" --title "DARKEW Runtime V4.1 — ISO download fix (beta)" --prerelease --notes-file notes.md out/DARKEW-Runtime-0.11.0-v4.1-AndroidVM.apk out/DARKEW-Guest-Theme.apk out/SHA256SUMS
+          gh release view v0.11.0-darkew.4.1 --json url,tagName,isPrerelease,assets
