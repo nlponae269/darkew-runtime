@@ -44,15 +44,16 @@ public class DarkewAndroidVmActivity extends Activity {
     private Screen screen; private final VMExecutor executor=new VMExecutor();
     private static final String HASH="91cedb534ba095a0c9b3eceede4147967fd27beea9bba640776f787dc3555021";
     // Direct HTTPS file mirrors; the SourceForge HTML landing page is browser-only.
+    private static final long ISO_BYTES=761266176L;
     private static final String ISO_PATH="/project/android-x86/Release%209.0/android-x86-9.0-r2.iso";
     private static final String BROWSER_URL="https://sourceforge.net/projects/android-x86/files/Release%209.0/android-x86-9.0-r2.iso/download";
     private static final String[] MIRRORS={
+        "https://phoenixnap.dl.sourceforge.net"+ISO_PATH,
         "https://master.dl.sourceforge.net"+ISO_PATH,
         "https://netix.dl.sourceforge.net"+ISO_PATH,
         "https://deac-riga.dl.sourceforge.net"+ISO_PATH,
-        "https://phoenixnap.dl.sourceforge.net"+ISO_PATH,
-        "https://freefr.dl.sourceforge.net"+ISO_PATH,
-        "https://downloads.sourceforge.net"+ISO_PATH
+        "https://downloads.sourceforge.net"+ISO_PATH,
+        BROWSER_URL
     };
     @Override public void onCreate(Bundle b){
         super.onCreate(b);home=new File(getFilesDir(),"androidvm");home.mkdirs();
@@ -138,7 +139,7 @@ public class DarkewAndroidVmActivity extends Activity {
                 String type=c.getContentType();
                 if(type!=null&&(type.toLowerCase(Locale.ROOT).contains("text/html")||type.toLowerCase(Locale.ROOT).contains("application/xhtml")))throw new IOException("Сервер вернул веб-страницу вместо ISO");
                 long size=c.getContentLengthLong();
-                if(size>=0&&(size<700_000_000L||size>850L*1024*1024))throw new IOException("Размер ответа не соответствует ISO ("+size+" байт)");
+                if(size>=0&&(size!=ISO_BYTES))throw new IOException("Размер ответа не соответствует ISO ("+size+" байт)");
                 return c;
             }catch(IOException|RuntimeException e){c.disconnect();throw e;}
         }
@@ -159,12 +160,12 @@ public class DarkewAndroidVmActivity extends Activity {
             out.write(prefix,0,count);
             byte[] b=new byte[256*1024];int r;
             while((r=in.read(b))!=-1){
-                n+=r;if(n>850L*1024*1024)throw new IOException("Слишком большой файл");
+                n+=r;if(n>ISO_BYTES)throw new IOException("Слишком большой файл");
                 md.update(b,0,r);out.write(b,0,r);
                 if(n>=next){info("Скачано "+n/1024/1024+" МиБ"+(expected>0?" / "+expected/1024/1024+" МиБ":""));next=n+4*1024*1024;}
             }
         }
-        if(expected>=0&&n!=expected)throw new IOException("Загрузка прервалась: получено "+n+" из "+expected+" байт");
+        if(n!=ISO_BYTES)throw new IOException("Неверный размер: получено "+n+" из "+ISO_BYTES+" байт");
         StringBuilder hash=new StringBuilder();for(byte b:md.digest())hash.append(String.format(Locale.US,"%02x",b&255));
         if(!HASH.equals(hash.toString()))throw new IOException("SHA-256 не совпадает. Допускается только оригинальный android-x86-9.0-r2.iso");
     }
