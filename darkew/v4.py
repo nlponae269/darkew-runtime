@@ -20,7 +20,7 @@ if sys.argv[1]=='prepare':
     s=h.read_text()
     anchor='space(content,8);LinearLayout info=card(content);'
     assert anchor in s
-    h.write_text(s.replace(anchor,'space(content,8);LinearLayout vm=card(content);line(vm,"Android VM",21,text,true);line(vm,"Настоящий Android-x86 · QEMU",14,muted,false);addButton(vm,"Запустить Android",true,()->startActivity(new Intent(this,DarkewAndroidVmActivity.class)));'+anchor).replace('DARKEW Shell · V3','DARKEW Runtime · V4'))
+    h.write_text(s.replace(anchor,'space(content,8);LinearLayout vm=card(content);line(vm,"Android VM",21,text,true);line(vm,"Настоящий Android-x86 · QEMU",14,muted,false);addButton(vm,"Запустить Android",true,()->startActivity(new Intent(this,DarkewAndroidVmActivity.class)));'+anchor).replace('DARKEW Shell · V3','DARKEW Runtime · V4.1'))
     (p/'DarkewAndroidVmActivity.java').write_text(r'''package dev.darkew.iosruntime;
 // SPDX-License-Identifier: GPL-3.0-or-later
 import android.app.*;
@@ -43,7 +43,17 @@ public class DarkewAndroidVmActivity extends Activity {
     private boolean busy,loaded; private volatile boolean running;
     private Screen screen; private final VMExecutor executor=new VMExecutor();
     private static final String HASH="91cedb534ba095a0c9b3eceede4147967fd27beea9bba640776f787dc3555021";
-    private static final String URL="https://downloads.sourceforge.net/project/android-x86/Release%209.0/android-x86-9.0-r2.iso";
+    // Direct HTTPS file mirrors; the SourceForge HTML landing page is browser-only.
+    private static final String ISO_PATH="/project/android-x86/Release%209.0/android-x86-9.0-r2.iso";
+    private static final String BROWSER_URL="https://sourceforge.net/projects/android-x86/files/Release%209.0/android-x86-9.0-r2.iso/download";
+    private static final String[] MIRRORS={
+        "https://master.dl.sourceforge.net"+ISO_PATH,
+        "https://netix.dl.sourceforge.net"+ISO_PATH,
+        "https://deac-riga.dl.sourceforge.net"+ISO_PATH,
+        "https://phoenixnap.dl.sourceforge.net"+ISO_PATH,
+        "https://freefr.dl.sourceforge.net"+ISO_PATH,
+        "https://downloads.sourceforge.net"+ISO_PATH
+    };
     @Override public void onCreate(Bundle b){
         super.onCreate(b);home=new File(getFilesDir(),"androidvm");home.mkdirs();
         iso=new File(home,"android-x86-9.0-r2.iso");disk=new File(home,"android.raw");bios=new File(home,"bios");
@@ -59,6 +69,7 @@ public class DarkewAndroidVmActivity extends Activity {
         label(box,"Образ с официального сервера, 761 МБ. Настоящий гостевой Android, не имитация интерфейса. Два виртуальных ядра, 1,5 ГБ ОЗУ. Без root, прошивки и сети внутри гостя.",14);
         status=new TextView(this);status.setTextColor(0xffb8dddd);status.setPadding(0,dp(12),0,dp(12));box.addView(status);
         download=btn(box,"Скачать оригинальный ISO",()->fetch(null));
+        btn(box,"Открыть загрузку в браузере",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(BROWSER_URL)));}catch(ActivityNotFoundException e){Toast.makeText(this,"Нет браузера",Toast.LENGTH_LONG).show();}});
         importImage=btn(box,"Импортировать скачанный ISO",()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,10);});
         live=btn(box,"Запуск Live Android",()->start(false,false));
         install=btn(box,"Запуск установщика / виртуальный диск",()->start(false,true));
@@ -75,24 +86,87 @@ public class DarkewAndroidVmActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==10&&result==RESULT_OK&&data!=null)fetch(data.getData());}
     private void info(String s){ui.post(()->{if(status!=null)status.setText(s);});}
     private void fetch(Uri src){
-        if(busy||running)return;if(home.getUsableSpace()<1100L*1024*1024){Toast.makeText(this,"Нужно не менее 1,1 ГБ свободно",Toast.LENGTH_LONG).show();return;}
+        if(busy||running)return;
+        if(home.getUsableSpace()<1100L*1024*1024){Toast.makeText(this,"Нужно не менее 1,1 ГБ свободного места",Toast.LENGTH_LONG).show();return;}
         busy=true;controls();new Thread(()->{
             File tmp=new File(home,"download.part");
             try {
-                URLConnection c=null;InputStream in;
-                if(src==null){c=new URL(URL).openConnection();c.setConnectTimeout(30000);c.setReadTimeout(45000);c.setRequestProperty("User-Agent","Mozilla/5.0 DARKEW-Runtime");in=c.getInputStream();}
-                else in=getContentResolver().openInputStream(src);
-                if(in==null)throw new IOException("Не удалось открыть файл");
-                MessageDigest md=MessageDigest.getInstance("SHA-256");long n=0,next=0;
-                try(InputStream input=in;OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){byte[] b=new byte[256*1024];int r;
-                    while((r=input.read(b))!=-1){n+=r;if(n>850L*1024*1024)throw new IOException("Неверный размер ISO");md.update(b,0,r);out.write(b,0,r);if(n>=next){info("Получено "+n/1024/1024+" МиБ");next=n+4*1024*1024;}}
+                if(src==null){
+                    Exception last=null;
+                    for(int i=0;i<MIRRORS.length;i++){
+                        HttpURLConnection connection=null;
+                        try{
+                            String mirror=new URL(MIRRORS[i]).getHost();
+                            info("Проверка зеркала "+(i+1)+"/"+MIRRORS.length+" · "+mirror);
+                            connection=openIsoConnection(MIRRORS[i]);
+                            try(InputStream input=connection.getInputStream()){copyAndVerify(input,tmp,connection.getContentLengthLong());}
+                            last=null;break;
+                        }catch(Exception e){
+                            last=e;tmp.delete();info("Зеркало недоступно: "+message(e)+" · пробуем следующее");
+                        }finally{if(connection!=null)connection.disconnect();}
+                    }
+                    if(last!=null)throw new IOException("Все зеркала недоступны. Открой загрузку в браузере и импортируй ISO. Последняя ошибка: "+message(last));
+                }else{
+                    info("Проверка выбранного файла…");
+                    try(InputStream in=getContentResolver().openInputStream(src)){if(in==null)throw new IOException("Не удалось открыть выбранный файл");copyAndVerify(in,tmp,-1);}
                 }
-                StringBuilder hash=new StringBuilder();for(byte b:md.digest())hash.append(String.format(Locale.US,"%02x",b&255));
-                if(!HASH.equals(hash.toString()))throw new IOException("SHA-256 не совпадает. Нужен оригинальный android-x86-9.0-r2.iso");
-                new File(home,"verified").delete();if(!tmp.renameTo(iso))throw new IOException("Не удалось сохранить ISO");new File(home,"verified").createNewFile();
+                // Do not remove a previously verified image until its replacement has passed the hash.
+                new File(home,"verified").delete();
+                if(!tmp.renameTo(iso))throw new IOException("Не удалось сохранить ISO");
+                new File(home,"verified").createNewFile();
                 ui.post(()->{busy=false;controls();});
-            } catch(Exception e){tmp.delete();ui.post(()->{busy=false;controls();status.setText("Ошибка: "+e.getMessage());});}
+            }catch(Exception e){tmp.delete();ui.post(()->{busy=false;controls();status.setText("Ошибка: "+message(e));});}
         },"iso-transfer").start();
+    }
+    private static String message(Exception e){return e.getMessage()!=null?e.getMessage():e.getClass().getSimpleName();}
+    private static HttpURLConnection openIsoConnection(String source)throws IOException{
+        URL url=new URL(source);
+        for(int hops=0;hops<8;hops++){
+            if(!"https".equalsIgnoreCase(url.getProtocol()))throw new IOException("Небезопасное перенаправление");
+            HttpURLConnection c=(HttpURLConnection)url.openConnection();
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(35000);
+            c.setRequestProperty("User-Agent","DARKEW-Runtime/4.1");
+            c.setRequestProperty("Accept","application/octet-stream,application/x-iso9660-image,*/*");
+            c.setRequestProperty("Accept-Encoding","identity");
+            try{
+                int code=c.getResponseCode();
+                if(code==301||code==302||code==303||code==307||code==308){
+                    String location=c.getHeaderField("Location");if(location==null)throw new IOException("Пустое перенаправление");
+                    url=new URL(url,location);c.disconnect();continue;
+                }
+                if(code!=200)throw new IOException("HTTP "+code);
+                String type=c.getContentType();
+                if(type!=null&&(type.toLowerCase(Locale.ROOT).contains("text/html")||type.toLowerCase(Locale.ROOT).contains("application/xhtml")))throw new IOException("Сервер вернул веб-страницу вместо ISO");
+                long size=c.getContentLengthLong();
+                if(size>=0&&(size<700_000_000L||size>850L*1024*1024))throw new IOException("Размер ответа не соответствует ISO ("+size+" байт)");
+                return c;
+            }catch(IOException|RuntimeException e){c.disconnect();throw e;}
+        }
+        throw new IOException("Слишком много перенаправлений");
+    }
+    // ISO9660 volume descriptors start at sector 16. A real image has the CD001 identifier.
+    static boolean hasIsoHeader(byte[] b,int length){
+        for(int i=32768;i+6<length;i+=2048)
+            if(b[i+1]=='C'&&b[i+2]=='D'&&b[i+3]=='0'&&b[i+4]=='0'&&b[i+5]=='1')return true;
+        return false;
+    }
+    private void copyAndVerify(InputStream in,File tmp,long expected)throws Exception{
+        byte[] prefix=new byte[65536];int count=0;
+        while(count<prefix.length){int r=in.read(prefix,count,prefix.length-count);if(r<0)break;if(r>0)count+=r;}
+        if(!hasIsoHeader(prefix,count))throw new IOException("Получен не ISO-образ (веб-страница или другой файл)");
+        MessageDigest md=MessageDigest.getInstance("SHA-256");long n=count,next=0;md.update(prefix,0,count);
+        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
+            out.write(prefix,0,count);
+            byte[] b=new byte[256*1024];int r;
+            while((r=in.read(b))!=-1){
+                n+=r;if(n>850L*1024*1024)throw new IOException("Слишком большой файл");
+                md.update(b,0,r);out.write(b,0,r);
+                if(n>=next){info("Скачано "+n/1024/1024+" МиБ"+(expected>0?" / "+expected/1024/1024+" МиБ":""));next=n+4*1024*1024;}
+            }
+        }
+        if(expected>=0&&n!=expected)throw new IOException("Загрузка прервалась: получено "+n+" из "+expected+" байт");
+        StringBuilder hash=new StringBuilder();for(byte b:md.digest())hash.append(String.format(Locale.US,"%02x",b&255));
+        if(!HASH.equals(hash.toString()))throw new IOException("SHA-256 не совпадает. Допускается только оригинальный android-x86-9.0-r2.iso");
     }
     private void unpack(String dir,File dest)throws IOException{
         String[] children=getAssets().list(dir);
