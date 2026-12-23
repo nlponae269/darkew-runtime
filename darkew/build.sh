@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(realpath "${1:?upstream source checkout}")"
 OUT="$(realpath -m "${2:?output directory}")"
 KIT="$(cd "$(dirname "$0")" && pwd)"
-export VERSION_NAME=0.11.0-darkew.4 VERSION_CODE=11004
+export VERSION_NAME=0.11.0-darkew.4.1 VERSION_CODE=11005
 cd "$ROOT"
 python3 "$KIT/prepare.py" "$ROOT"
 python3 "$KIT/v4.py" prepare "$ROOT"
@@ -49,9 +49,9 @@ bash "$KIT/v4_pack.sh" build/apk/base.apk "$OUT"
 mkdir -p "$OUT"
 "$BT/zipalign" -P 16 -f 4 build/apk/base.apk build/apk/darkew-aligned.apk
 keytool -genkeypair -keystore build/darkew-debug.keystore -storepass android -keypass android -alias darkew -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DARKEW Runtime Development"
-"$BT/apksigner" sign --ks build/darkew-debug.keystore --ks-pass pass:android --key-pass pass:android --out "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk" build/apk/darkew-aligned.apk
-"$BT/apksigner" verify --verbose "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk"
-"$BT/aapt2" dump badging "$OUT/DARKEW-Runtime-0.11.0-v4-AndroidVM.apk" > "$OUT/APK-info.txt"
+"$BT/apksigner" sign --ks build/darkew-debug.keystore --ks-pass pass:android --key-pass pass:android --out "$OUT/DARKEW-Runtime-0.11.0-v4.1-AndroidVM.apk" build/apk/darkew-aligned.apk
+"$BT/apksigner" verify --verbose "$OUT/DARKEW-Runtime-0.11.0-v4.1-AndroidVM.apk"
+"$BT/aapt2" dump badging "$OUT/DARKEW-Runtime-0.11.0-v4.1-AndroidVM.apk" > "$OUT/APK-info.txt"
 head -n 8 "$OUT/APK-info.txt"
 grep -q "package: name='dev.darkew.iosruntime'" "$OUT/APK-info.txt"
-(cd "$OUT" && sha256sum DARKEW-Runtime-0.11.0-v4-AndroidVM.apk > SHA256SUMS)
+(cd "$OUT" && sha256sum DARKEW-Runtime-0.11.0-v4.1-AndroidVM.apk > SHA256SUMS)
