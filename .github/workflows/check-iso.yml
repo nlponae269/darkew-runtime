@@ -1,0 +1,46 @@
+name: Check Android ISO download sources
+on:
+  push:
+    branches: [darkew-v4-androidvm]
+    paths: [.github/workflows/check-iso.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Probe official mirrors
+        run: |
+          python3 - <<'PY'
+          import urllib.request, concurrent.futures, hashlib, os
+          path='/project/android-x86/Release%209.0/android-x86-9.0-r2.iso'
+          urls=['https://'+host+path for host in ['downloads.sourceforge.net','master.dl.sourceforge.net','netix.dl.sourceforge.net','deac-riga.dl.sourceforge.net','phoenixnap.dl.sourceforge.net','freefr.dl.sourceforge.net']]
+          urls += ['https://mirrors.xtom.com/osdn/android-x86/71931/android-x86-9.0-r2.iso','https://sourceforge.net/projects/android-x86/files/Release%209.0/android-x86-9.0-r2.iso/download']
+          def probe(url):
+              try:
+                  req=urllib.request.Request(url,headers={'User-Agent':'DARKEW-Runtime/4.1','Range':'bytes=0-65535','Accept-Encoding':'identity'})
+                  with urllib.request.urlopen(req,timeout=12) as res:
+                      b=res.read(65536)
+                      ok=any(b[i+1:i+6]==b'CD001' for i in range(32768,len(b)-6,2048))
+                      print(f'PROBE {url} status={res.status} bytes={len(b)} type={res.headers.get("Content-Type")} iso={ok} final={res.url}',flush=True)
+                      return url if ok else None
+              except Exception as e: print(f'PROBE {url} error={e}',flush=True);return None
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              good=[u for u in pool.map(probe,urls) if u]
+          if not good: raise SystemExit('No direct mirror verified from runner')
+          for url in good:
+              try:
+                  h=hashlib.sha256();n=0
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'DARKEW-Runtime/4.1','Accept-Encoding':'identity'}),timeout=30) as res:
+                      while True:
+                          b=res.read(1024*1024)
+                          if not b: break
+                          n+=len(b);h.update(b)
+                          if n>850*1024*1024: raise ValueError('too large')
+                  print(f'FULL {url} bytes={n} sha256={h.hexdigest()}',flush=True)
+                  if h.hexdigest()=='91cedb534ba095a0c9b3eceede4147967fd27beea9bba640776f787dc3555021': break
+              except Exception as e: print(f'FULL error={e}',flush=True)
+          else: raise SystemExit('No full download matched known SHA-256')
+          PY
