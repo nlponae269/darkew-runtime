@@ -1,0 +1,54 @@
+name: Exercise Java ISO downloader
+on:
+  push:
+    branches: [darkew-v4-androidvm]
+    paths: [.github/workflows/test-java-iso.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile and run the actual downloader methods
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          code=Path('darkew/v4.py').read_text()
+          constants=code[code.index('    private static final String HASH='):code.index('    @Override public void onCreate')]
+          methods=code[code.index('    private static String message('):code.index('    private void unpack(')]
+          test=r'''
+              private void info(String s) { }
+              public static void main(String[] args) throws Exception {
+                  byte[] html=new byte[65536];
+                  byte[] fakeIso=new byte[65536];System.arraycopy("CD001".getBytes("US-ASCII"),0,fakeIso,32769,5);
+                  if(hasIsoHeader(html,html.length)||!hasIsoHeader(fakeIso,fakeIso.length))throw new AssertionError("ISO header filter");
+                  File temp=File.createTempFile("darkew-iso", ".part");
+                  try {
+                      try { new IsoDownloaderTest().copyAndVerify(new ByteArrayInputStream("<html>error</html>".getBytes("UTF-8")),temp,-1);throw new AssertionError("HTML accepted"); }
+                      catch(IOException expected){System.out.println("PASS: rejects HTML");}
+                      try { new IsoDownloaderTest().copyAndVerify(new ByteArrayInputStream(fakeIso),temp,-1);throw new AssertionError("Truncated ISO accepted"); }
+                      catch(IOException expected){System.out.println("PASS: rejects truncated ISO");}
+                      Exception last=null;
+                      for(String mirror:MIRRORS) {
+                          HttpURLConnection c=null;
+                          try {
+                              c=openIsoConnection(mirror);
+                              try(InputStream in=c.getInputStream()){new IsoDownloaderTest().copyAndVerify(in,temp,c.getContentLengthLong());}
+                              System.out.println("PASS: Verified complete ISO "+temp.length()+" bytes via "+mirror);
+                              return;
+                          } catch(Exception e) {last=e;System.out.println("Mirror failed: "+mirror+" "+message(e));}
+                          finally{if(c!=null)c.disconnect();}
+                      }
+                      throw new IOException("No verified download",last);
+                  } finally { temp.delete(); }
+              }
+          '''
+          Path('IsoDownloaderTest.java').write_text('import java.io.*; import java.net.*; import java.security.*; import java.util.*; public class IsoDownloaderTest {\n'+constants+methods+test+'\n}')
+          PY
+          javac IsoDownloaderTest.java
+          java IsoDownloaderTest
